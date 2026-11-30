@@ -58,7 +58,7 @@ window.abaAnexos = (a) => {
   const L = anexosDe(x => x.animalId === a.id), ft = state.anxTipo || '';
   const vis = L.filter(x => !ft || x.tipo === ft);
   const negs = negociosDoAnimal(a.id);
-  const parcelaTxt = (x) => { const n = x.negocioId && DB.get('negocios', x.negocioId); if (!n) return ''; return `${n.tipo} ${fdate(n.data)}` + (x.parcela ? ` · parcela ${x.parcela}${n.parcelasLista ? '/' + n.parcelasLista.length : ''}` : ''); };
+  const parcelaTxt = (x) => { const n = x.negocioId && DB.get('negocios', x.negocioId); if (!n) return ''; return `${n.tipo} ${fdate(n.data)}` + (x.parcela ? (x.parcelaAte && Number(x.parcelaAte) > Number(x.parcela) ? ` · parcelas ${x.parcela} a ${x.parcelaAte}` : ` · parcela ${x.parcela}`) + (n.parcelasLista ? ' de ' + n.parcelasLista.length : '') : ' · todas as parcelas'); };
   return `<div class="row" style="margin-bottom:12px"><button onclick="novoAnexo('${a.id}')">📎 Anexar arquivos</button>
       <select onchange="state.anxTipo=this.value;render()" style="max-width:240px"><option value="">Todos os tipos (${L.length})</option>${ANEXO_TIPOS.map(t => { const c = L.filter(x => x.tipo === t).length; return c ? `<option ${t === ft ? 'selected' : ''} value="${t}">${t} (${c})</option>` : ''; }).join('')}</select></div>
     ${table([
@@ -77,16 +77,19 @@ function camposAnexo(animalId, x = {}) {
   return `<div class="grid">
     <div><label>Tipo</label><select id="ax_tipo">${ANEXO_TIPOS.map(t => `<option ${t === (x.tipo || 'Boleto') ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
     <div><label>Negócio (compra/venda)</label><select id="ax_neg"><option value="">—</option>${negs.map(n => `<option value="${n.id}" ${n.id === x.negocioId ? 'selected' : ''}>${esc(n.tipo)} · ${fdate(n.data)} · ${brl(n.valor)}${n.contraparte ? ' · ' + esc(n.contraparte) : ''}</option>`).join('')}</select></div>
-    <div><label>Nº da parcela</label><input id="ax_parc" type="number" min="1" step="1" value="${esc(x.parcela || '')}" placeholder="ex.: 5"></div>
+    <div><label>Parcela (nº)</label><input id="ax_parc" type="number" min="1" step="1" value="${esc(x.parcela || '')}" placeholder="ex.: 5"></div>
+    <div><label>até a parcela (carnê com várias)</label><input id="ax_parcAte" type="number" min="1" step="1" value="${esc(x.parcelaAte || '')}" placeholder="ex.: 16"></div>
+    <div class="full" id="ax_anos"></div>
     <div><label>Vencimento</label><input id="ax_venc" type="date" value="${esc(x.vencimento || '')}"></div>
     <div class="full"><label>Observação</label><input id="ax_obs" value="${esc(x.obs || '')}"></div></div>`;
 }
 function lerCamposAnexo(m) {
   const g = id => m.querySelector('#' + id).value;
-  const negocioId = g('ax_neg'), parcela = Number(g('ax_parc')) || '';
+  const negocioId = g('ax_neg'), parcela = Number(g('ax_parc')) || '', ate = Number(g('ax_parcAte')) || '';
+  const parcelaAte = parcela && ate > parcela ? ate : '';
   let vencimento = g('ax_venc');
   if (!vencimento && negocioId && parcela) vencimento = DB.get('negocios', negocioId)?.parcelasLista?.[parcela - 1]?.vencimento || '';
-  return { tipo: g('ax_tipo'), negocioId, parcela, vencimento, obs: g('ax_obs') };
+  return { tipo: g('ax_tipo'), negocioId, parcela, parcelaAte, vencimento, obs: g('ax_obs') };
 }
 
 window.novoAnexo = (animalId, pre = {}) => {
@@ -99,6 +102,7 @@ window.novoAnexo = (animalId, pre = {}) => {
     <div class="row" style="margin-top:12px;justify-content:flex-end"><button type="button" class="sec" data-x>Cancelar</button><button type="submit">Salvar anexos</button></div></form>`;
   document.body.appendChild(m);
   m.querySelectorAll('[data-x]').forEach(b => b.onclick = () => m.remove());
+  ligarAtalhoAnos(m);
   m.querySelector('form').onsubmit = async (e) => {
     e.preventDefault();
     const arqs = [...m.querySelector('#ax_arq').files]; if (!arqs.length) return;
@@ -107,7 +111,7 @@ window.novoAnexo = (animalId, pre = {}) => {
     try {
       for (let i = 0; i < arqs.length; i++) {
         const f = arqs[i]; msg.textContent = `Salvando ${i + 1} de ${arqs.length}: ${f.name}...`;
-        const parcela = base.parcela ? base.parcela + i : '';
+        const parcela = base.parcela ? (base.parcelaAte ? base.parcela : base.parcela + i) : '';
         const venc = base.parcela && base.negocioId ? (DB.get('negocios', base.negocioId)?.parcelasLista?.[parcela - 1]?.vencimento || (i ? '' : base.vencimento)) : base.vencimento;
         const id = 'anx-' + uid();
         const extra = (await salvarArquivo(id, f)) || {};
@@ -121,7 +125,7 @@ window.editarAnexo = (id) => {
   const x = DB.get('anexos', id); const m = document.createElement('div'); m.className = 'modal';
   m.innerHTML = `<form class="box"><div class="top"><h3 style="margin:0">Editar: ${esc(x.nome)}</h3><button type="button" class="sec" data-x>Fechar</button></div>${camposAnexo(x.animalId, x)}
     <div class="row" style="margin-top:12px;justify-content:flex-end"><button type="button" class="sec" data-x>Cancelar</button><button type="submit">Salvar</button></div></form>`;
-  document.body.appendChild(m); m.querySelectorAll('[data-x]').forEach(b => b.onclick = () => m.remove());
+  document.body.appendChild(m); m.querySelectorAll('[data-x]').forEach(b => b.onclick = () => m.remove()); ligarAtalhoAnos(m);
   m.querySelector('form').onsubmit = (e) => { e.preventDefault(); DB.upsert('anexos', { ...x, ...lerCamposAnexo(m) }); m.remove(); render(); };
 };
 window.excluirAnexo = async (id) => {
@@ -181,7 +185,19 @@ window.verAnexo = async (id) => {
   } catch (e) { if (url) URL.revokeObjectURL(url); alert('Não foi possível abrir: ' + e.message); }
 };
 // Na agenda de parcelas: anexos ligados a uma parcela
-window.anexosDaParcela = (negocioId, parcela) => anexosDe(x => x.negocioId === negocioId && Number(x.parcela) === Number(parcela));
+window.anexosDaParcela = (negocioId, parcela) => anexosDe(x => { if (x.negocioId !== negocioId) return false; if (!x.parcela) return true; const de = Number(x.parcela), ate = Number(x.parcelaAte) || de; return Number(parcela) >= de && Number(parcela) <= ate; });
+// atalho no formulário: escolher as parcelas de um ano (carnê anual)
+function ligarAtalhoAnos(m) {
+  const box = m.querySelector('#ax_anos'), sel = m.querySelector('#ax_neg'); if (!box || !sel) return;
+  const montar = () => {
+    const n = DB.get('negocios', sel.value), L = n?.parcelasLista || [];
+    if (L.length < 2) { box.innerHTML = ''; return; }
+    const anos = {}; L.forEach((q, i) => { const a = (q.vencimento || '').slice(0, 4); if (!a) return; anos[a] = anos[a] || [i + 1, i + 1]; anos[a][1] = i + 1; });
+    box.innerHTML = `<small class="muted">Carnê de um ano? Escolha o ano para preencher as parcelas: </small>${Object.entries(anos).map(([a, [de, ate]]) => `<button type="button" class="sec" data-ano="${de}-${ate}" style="padding:4px 10px;font-size:13px;margin:2px">${a} (${de} a ${ate})</button>`).join('')}`;
+    box.querySelectorAll('[data-ano]').forEach(b => b.onclick = () => { const [de, ate] = b.dataset.ano.split('-'); m.querySelector('#ax_parc').value = de; m.querySelector('#ax_parcAte').value = Number(ate) > Number(de) ? ate : ''; });
+  };
+  sel.addEventListener('change', montar); montar();
+}
 
 // ---------- backup com arquivos (modo local) ----------
 const blobParaDataURL = (b) => new Promise((ok, err) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = err; r.readAsDataURL(b); });
