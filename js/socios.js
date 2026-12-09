@@ -63,7 +63,7 @@ const acertoId = (mes, sid) => `acerto-${mes}-${sid}`;
 window.marcarAcerto = (mes, sid, valor) => { const id = acertoId(mes, sid), x = DB.get('acertos', id); DB.upsert('acertos', x?.pagoEm ? { ...x, pagoEm: '' } : { id, mes, socioId: sid, valor: Math.round(valor * 100) / 100, pagoEm: today() }); render(); };
 function nomeMesAno(mes) { return new Date(mes + '-15T12:00').toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }).replace(/^./, c => c.toUpperCase()); }
 window.telaAcerto = () => {
-  const mes = state.acMes || today().slice(0, 7), { por } = acertoDoMes(mes), eu = socioProprio();
+  const mes = state.acMes || (state.acMes = mesPadraoAcerto()), { por } = acertoDoMes(mes), eu = socioProprio();
   const socios = Object.entries(por).sort((x, y) => (x[0] === eu?.id) - (y[0] === eu?.id) || y[1].total - x[1].total);
   const aberto = state.acAberto;
   return `<div class="card row"><b>Mês:</b><input type="month" value="${mes}" onchange="state.acMes=this.value;render()" style="max-width:180px">
@@ -97,3 +97,10 @@ window.pdfAcerto = async (mes, sid) => {
     await download(`Acerto ${sname(sid)} ${mes}.pdf`.replace(/[\\/:*?"<>|]/g, ''), doc.output('blob'), 'application/pdf');
   } catch (e) { avisar('Não consegui gerar o PDF: ' + (e?.message || e)); }
 };
+
+// abre no mês atual se já tiver custo lançado nele; senão no mês anterior (o mês que está fechando)
+function mesPadraoAcerto() {
+  const m = today().slice(0, 7);
+  const tem = DB.list('financeiro').some(f => !f.negocioId && f.tipo === 'Despesa' && (f.data || '').startsWith(m));
+  return tem ? m : addMonths(m + '-01', -1).slice(0, 7);
+}

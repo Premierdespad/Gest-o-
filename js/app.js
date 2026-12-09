@@ -412,9 +412,11 @@ function calcCustos(ini, fim) {
       else { r.diretos += v; r.itens.push({ data: f.data, origem: 'Despesa direta', desc: f.descricao, v: -v }); }
     } else if (f.tipo === 'Despesa' && f.rateio !== 'Não ratear') {
       const esc_ = f.rateio || 'Todos os animais';
-      const el = an.filter(a => presente(a, f.data) && (esc_ === 'Todos os animais' || (esc_ === 'Somente pensão') === (a.posse === 'Pensão')));
-      const W = el.reduce((s, a) => s + (Number(a.pesoRateio) || 1), 0); if (!W) return;
-      el.forEach(a => { const parte = v * (Number(a.pesoRateio) || 1) / W; const r = R(a.id); r.rateio += parte; r.itens.push({ data: f.data, origem: 'Rateio (' + esc_ + ')', desc: f.descricao, v: -parte }); });
+      // despesa geral = custo do MÊS: divide entre todos que passaram pelo haras naquele mês, proporcional aos dias (chegou dia 21 → paga 10/30)
+      const mi = f.data.slice(0, 8) + '01', mf = addDays(addMonths(mi, 1), -1), dm = diasPresente({}, mi, mf) || 30;
+      const el = an.filter(a => (esc_ === 'Todos os animais' || (esc_ === 'Somente pensão') === (a.posse === 'Pensão'))).map(a => ({ a, p: (Number(a.pesoRateio) || 1) * diasPresente(a, mi, mf) / dm })).filter(x => x.p > 0);
+      const W = el.reduce((s, x) => s + x.p, 0); if (!W) return;
+      el.forEach(({ a, p }) => { const parte = v * p / W; const r = R(a.id); r.rateio += parte; const d = diasPresente(a, mi, mf); r.itens.push({ data: f.data, origem: 'Rateio (' + esc_ + ')' + (d < dm ? ` – ${d} de ${dm} dias` : ''), desc: f.descricao, v: -parte }); });
     }
   });
   DB.list('sanidade').filter(x => noPer(x.data) && Number(x.custo)).forEach(x => { const r = R(x.animalId); r.diretos += Number(x.custo); r.itens.push({ data: x.data, origem: 'Sanidade', desc: x.tipo + ' – ' + x.produto, v: -Number(x.custo) }); });
@@ -423,7 +425,7 @@ function calcCustos(ini, fim) {
 const PERIODOS = { 'Mês atual': () => [today().slice(0, 7) + '-01', today()], 'Mês anterior': () => { const d = new Date(); d.setDate(0); const f = d.toISOString().slice(0, 10); return [f.slice(0, 8) + '01', f]; }, 'Últimos 3 meses': () => [today(-90), today()], 'Ano atual': () => [today().slice(0, 4) + '-01-01', today()], 'Últimos 12 meses': () => [today(-365), today()] };
 
 V.custos = (abas) => {
-  if (!state.cIni) [state.cIni, state.cFim] = PERIODOS['Mês atual']();
+  if (!state.cIni) [state.cIni, state.cFim] = PERIODOS[typeof mesPadraoAcerto === 'function' && mesPadraoAcerto() !== today().slice(0, 7) ? 'Mês anterior' : 'Mês atual']();
   const ini = state.cIni, fim = state.cFim, C = calcCustos(ini, fim), tab = state.ctab || 'criacao';
   const meses = Math.max(diasPresente({ dataEntrada: ini }, ini, fim) / 30.44, 0.0001);
   const linhas = (filtro) => Object.entries(C).map(([id, c]) => ({ a: animal(id), ...c, custo: c.diretos + c.rateio })).filter(x => x.a && filtro(x.a));
