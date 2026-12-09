@@ -617,10 +617,20 @@ function composicao(animalId, ate = '9999-12-31') {
 }
 const valorLiquido = (n) => Number(n.valor) * (1 - (Number(n.comissaoPct) || 0) / 100);
 
+// proteção: negócio da sua parte sem nenhuma parcela no financeiro → refaz a partir da lista guardada no próprio negócio
+function garantirParcelas() {
+  if (typeof NUVEM !== 'undefined' && NUVEM.db && !NUVEM.ativo) return; // espera a nuvem carregar
+  const eu = socioProprio(); if (!eu) return;
+  const tem = new Set(DB.list('financeiro').filter(f => f.negocioId).map(f => f.negocioId));
+  const faltando = DB.list('negocios').filter(n => !tem.has(n.id) && (n.participacoes || []).some(p => p.socioId === eu.id && Number(p.pct) > 0));
+  if (faltando.length) faltando.forEach(lancarFinanceiro);
+}
 function lancarFinanceiro(n) {
   // remove lançamentos anteriores deste negócio e recria só a parte do haras (sócio "proprio")
+  const eu = socioProprio();
+  if (!eu) return; // sem o sócio "é a sua parte" marcado não há o que lançar: não apaga nada
   DB.data.financeiro = DB.list('financeiro').filter(f => f.negocioId !== n.id);
-  const eu = socioProprio(); const p = (n.participacoes || []).find(x => x.socioId === eu?.id);
+  const p = (n.participacoes || []).find(x => x.socioId === eu?.id);
   if (p && Number(p.pct)) {
     const total = (n.tipo === 'Venda' ? valorLiquido(n) : Number(n.valor)) * Number(p.pct) / 100;
     const fator = Number(p.pct) / 100 * (n.tipo === 'Venda' ? 1 - (Number(n.comissaoPct) || 0) / 100 : 1);
@@ -758,8 +768,13 @@ window.editNegocio = (id, tipoPadrao, extra) => {
     m.remove(); render();
   };
 };
-window.novoSocio = (cb, id) => openForm(id ? 'Editar sócio' : 'Novo sócio', [{ k: 'nome', l: 'Nome', req: true }, { k: 'telefone', l: 'Telefone' }, { k: 'documento', l: 'CPF / CNPJ' }, { k: 'proprio', l: 'É o próprio haras (nós)?', t: 'select', opts: ['Não', 'Sim'] }, { k: 'obs', l: 'Observações', t: 'textarea', full: true }],
-  id ? socio(id) : { proprio: 'Não' }, o => { if (o.proprio === 'Sim') DB.list('socios').forEach(s => { if (s.id !== o.id) s.proprio = 'Não'; }); DB.upsert('socios', o); DB.list('negocios').forEach(lancarFinanceiro); cb && cb(); });
+window.novoSocio = (cb, id) => openForm(id ? 'Editar sócio' : 'Novo sócio', [{ k: 'nome', l: 'Nome', req: true }, { k: 'telefone', l: 'Telefone' }, { k: 'documento', l: 'CPF / CNPJ' }, { k: 'proprio', l: 'É a SUA parte (você / o haras)? Investidores e outros sócios: Não', t: 'select', opts: ['Não', 'Sim'] }, { k: 'obs', l: 'Observações', t: 'textarea', full: true }],
+  id ? socio(id) : { proprio: 'Não' }, async o => {
+    const eraEu = socioProprio()?.id === o.id;
+    if (eraEu && o.proprio !== 'Sim') { await avisar(`"${o.nome}" é quem representa a SUA parte (você / o haras) nas compras, vendas, parcelas e patrimônio. Para trocar, marque "Sim" em outro sócio — este será desmarcado sozinho.`); o.proprio = 'Sim'; }
+    const mudouEu = o.proprio === 'Sim' && !eraEu;
+    if (o.proprio === 'Sim') DB.list('socios').forEach(s => { if (s.id !== o.id) s.proprio = 'Não'; });
+    DB.upsert('socios', o); if (mudouEu) DB.list('negocios').forEach(lancarFinanceiro); cb && cb(); });
 window.delNegocio = async (id) => { if (!(await confirmar('Excluir este negócio e seus lançamentos financeiros?', 'Excluir', true))) return; DB.data.financeiro = DB.list('financeiro').filter(f => f.negocioId !== id); DB.data.movimentacoes = DB.list('movimentacoes').filter(f => f.negocioId !== id); DB.remove('negocios', id); render(); };
 
 // ---------- Agenda de parcelas (fluxo de caixa de compra e venda, pela nossa parte) ----------
@@ -813,7 +828,7 @@ V.negocios = (semAbas) => {
   const ns = DB.list('negocios').slice().sort((a, b) => b.data.localeCompare(a.data));
   const minha = (n) => (n.participacoes || []).find(p => p.socioId === eu?.id)?.pct || 0;
   const tabs = `<div class="tabs">${[['negocios', 'Compras e vendas'], ['agenda', '📅 Agenda de parcelas'], ['animais', 'Resultado por animal'], ['socios', 'Sócios']].map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="state.ntab='${k}';render()">${l}</button>`).join('')}</div>`;
-  const aviso = eu ? '' : `<div class="card"><span class="tag warn">Cadastre o próprio haras como sócio (marcando “É o próprio haras”) para o sistema calcular a sua parte e lançar no financeiro.</span> <button class="lnk" onclick="novoSocio(()=>{})">Cadastrar agora</button></div>`;
+  const aviso = eu ? '' : `<div class="card"><span class="tag warn">Nenhum sócio está marcado como a SUA parte (você / o haras). Sem isso o sistema não sabe quais parcelas são suas.</span> Edite o seu cadastro em Sócios e marque "É a SUA parte" = Sim.</div>`;
   const ano = today().slice(0, 4), doAno = ns.filter(n => n.data.startsWith(ano));
   const tot = (t) => doAno.filter(n => n.tipo === t).reduce((s, n) => s + (t === 'Venda' ? valorLiquido(n) : Number(n.valor)) * minha(n) / 100, 0);
   let body = '';
@@ -982,6 +997,7 @@ function render() {
   // preparações únicas: histórico reprodutivo e protocolos de sanidade
   if (typeof migrarRepro === 'function') migrarRepro();
   if (typeof garantirProtocolos === 'function') garantirProtocolos();
+  garantirParcelas();
   if (!pode(state.view)) state.view = 'dashboard';
   const u = usuarioAtual();
   $('#nav').innerHTML = MODULOS.filter(([k]) => pode(k)).map(([k, l]) => `<a href="#${k}" class="${state.view === k ? 'on' : ''}" onclick="state.reproEgua=null;if(location.hash==='#${k}'){state.animalId=null;render()}">${l}</a>`).join('');
