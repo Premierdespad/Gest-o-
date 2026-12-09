@@ -286,7 +286,7 @@ V.animal = () => {
   if (state.tab === 'dados') body = `<div class="row" style="align-items:flex-start;gap:20px">${a.foto ? `<img src="${a.foto}" class="photo">` : '<div class="photo"></div>'}
     <div class="grid" style="flex:1">${[['Registro', a.registro], ['Microchip', a.chip], ['Sexo', a.sexo], ['Raça', a.raca], ['Pelagem', a.pelagem], ['Nascimento', fdate(a.nascimento) + (a.nascimento ? ` (${idade(a.nascimento)})` : '')], ['Categoria', a.categoria], ['Situação', a.status], ['Local', a.local], ['Pai', aname(a.paiId)], ['Mãe', aname(a.maeId)], ['Proprietário', a.proprietario], ['Criador', a.criador], ['Origem', a.origem], ['Valor estimado', a.valorEstimado ? brl(a.valorEstimado) : ''], ['À venda', a.aVenda === 'Sim' ? 'Sim – ' + brl(a.preco) : 'Não']].map(([k, v]) => `<div><label>${k}</label>${esc(v) || '—'}</div>`).join('')}
     ${(() => { const eu = socioProprio(), comp = composicao(a.id), nossa = eu ? (comp[eu.id] || 0) : 100; const compra = DB.list('negocios').filter(n => n.animalId === a.id && n.tipo === 'Compra' && (!n.produto || n.produto === 'Animal')).reduce((t, n) => t + Number(n.valor), 0); const dif = a.valorEstimado && compra ? a.valorEstimado - compra : null;
-      return (nossa < 99.99 && a.posse !== 'Pensão' ? `<div><label>Participação do haras</label><b>${pct(Math.max(nossa, 0))}</b>${a.valorEstimado && nossa > 0 ? ` · nossa parte ${brl(a.valorEstimado * nossa / 100)}` : ''}</div>` : '') +
+      return (a.posse !== 'Pensão' && a.status !== 'Externo' && typeof textoSociedade === 'function' ? `<div class="full"><label>Sócios do animal</label>${esc(textoSociedade(a.id))} <button class="lnk" onclick="definirSociedade('${a.id}')">🤝 Definir sócios</button></div>` : '') + (nossa < 99.99 && a.posse !== 'Pensão' ? `<div><label>Participação do haras</label><b>${pct(Math.max(nossa, 0))}</b>${a.valorEstimado && nossa > 0 ? ` · nossa parte ${brl(a.valorEstimado * nossa / 100)}` : ''}</div>` : '') +
         (compra ? `<div><label>Valor de compra</label>${brl(compra)}</div>` : '') +
         (dif !== null ? `<div><label>Valorização</label><b style="color:${dif >= 0 ? 'var(--ok)' : 'var(--bad)'}">${dif >= 0 ? '+' : ''}${brl(dif)} (${dif >= 0 ? '+' : ''}${Math.round(dif / compra * 100)}%)</b></div>` : ''); })()}
     ${a.obs ? `<div class="full"><label>Observações</label>${esc(a.obs)}</div>` : ''}</div></div>
@@ -857,13 +857,14 @@ V.negocios = (semAbas) => {
 };
 
 // ---------- Aba Criação: tudo dos animais de criação (patrimônio, compra e venda, parcelas, custos, sócios) ----------
-const ABAS_CRIACAO = [['patrimonio', '💎 Patrimônio'], ['receitas', '💰 Receitas da criação'], ['negocios', 'Compras e vendas'], ['agenda', '📅 Agenda de parcelas'], ['custos', 'Custo por animal'], ['resultado', 'Resultado por animal'], ['socios', 'Sócios']];
+const ABAS_CRIACAO = [['patrimonio', '💎 Patrimônio'], ['receitas', '💰 Receitas da criação'], ['negocios', 'Compras e vendas'], ['agenda', '📅 Agenda de parcelas'], ['custos', 'Custo por animal'], ['resultado', 'Resultado por animal'], ['acerto', '🤝 Acerto dos sócios'], ['socios', 'Sócios']];
 V.criacao = () => {
   const t = state.crTab || 'patrimonio';
   const abas = `<div class="tabs">${ABAS_CRIACAO.map(([k, l]) => `<button class="${t === k ? 'on' : ''}" onclick="state.crTab='${k}';state.agNeg=null;render()">${l}</button>`).join('')}</div>`;
   let corpo;
   if (t === 'patrimonio') corpo = blocoPatrimonio();
   else if (t === 'receitas') corpo = receitasCriacao();
+  else if (t === 'acerto') corpo = typeof telaAcerto === 'function' ? telaAcerto() : '';
   else if (t === 'custos') { state.ctab = 'criacao'; corpo = V.custos(); }
   else { state.ntab = { negocios: 'negocios', agenda: 'agenda', resultado: 'animais', socios: 'socios' }[t]; corpo = V.negocios(true); }
   return abas + corpo;
@@ -970,7 +971,7 @@ const ACOES = {
   sanidade: () => `<button class="sec" onclick="aplicacaoLote()">Aplicação em lote</button><button onclick="openForm('Novo registro sanitário',F_SAN,{data:today()},o=>DB.upsert('sanidade',o))">+ Novo registro</button>`,
   financeiro: () => `<button onclick="editarLancamento()">+ Novo lançamento</button>`,
   pensao: () => `<button class="sec" onclick="cobrarExtra()">Cobrar serviço extra</button><button onclick="gerarCobrancas()">Gerar cobranças de pensão do mês</button>`,
-  criacao: () => state.crTab === 'receitas' ? `<button onclick="editarLancamento(null,{tipo:'Receita',centro:'Reprodução'})">+ Nova receita da criação</button>` : (state.crTab || 'patrimonio') === 'patrimonio' || state.crTab === 'custos' ? '' : state.crTab === 'socios' ? `<button onclick="novoSocio(()=>{})">+ Novo sócio</button>` : `<button class="sec" onclick="editNegocio(null,'Venda')">+ Venda</button><button onclick="editNegocio(null,'Compra')">+ Compra</button>`,
+  criacao: () => state.crTab === 'acerto' ? '' : state.crTab === 'receitas' ? `<button onclick="editarLancamento(null,{tipo:'Receita',centro:'Reprodução'})">+ Nova receita da criação</button>` : (state.crTab || 'patrimonio') === 'patrimonio' || state.crTab === 'custos' ? '' : state.crTab === 'socios' ? `<button onclick="novoSocio(()=>{})">+ Novo sócio</button>` : `<button class="sec" onclick="editNegocio(null,'Venda')">+ Venda</button><button onclick="editNegocio(null,'Compra')">+ Compra</button>`,
   estoque: () => `<button onclick="openForm('Novo item',F_EST,{},o=>DB.upsert('estoque',o))">+ Novo item</button>`,
   relatorios: () => `<button onclick="exportarRelatorioPDF()">📄 Exportar PDF</button>`,
   usuarios: () => `<button onclick="openForm('Novo usuário',F_USU,{perfil:'Funcionário',ativo:'Sim'},o=>DB.upsert('usuarios',o))">+ Novo usuário</button>`,
