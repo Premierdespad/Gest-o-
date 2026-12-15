@@ -24,15 +24,16 @@
       m.innerHTML = `<form style="background:#fff;border-radius:14px;padding:26px;width:100%;max-width:360px;text-align:center;font-family:inherit">
         <img src="assets/logo.jpg" alt="" style="width:120px;border-radius:10px;margin-bottom:10px">
         <h2 style="margin:0 0 16px">Entrar</h2>
-        <input name="email" type="email" placeholder="E-mail" autocomplete="username" required style="width:100%;margin-bottom:10px">
+        <input name="email" type="text" placeholder="Usuário (ex.: admin)" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required style="width:100%;margin-bottom:10px">
         <input name="senha" type="password" placeholder="Senha" autocomplete="current-password" required style="width:100%;margin-bottom:14px">
         <button style="width:100%">Entrar</button><p id="lg_msg" style="color:#b3261e;min-height:1.2em;margin:10px 0 0"></p></form>`;
       document.body.appendChild(m);
       const f = m.querySelector('form'), msg = m.querySelector('#lg_msg');
       f.onsubmit = async (ev) => {
         ev.preventDefault(); msg.textContent = 'Entrando...';
-        const { error } = await sb.auth.signInWithPassword({ email: f.email.value.trim(), password: f.senha.value });
-        if (error) { msg.textContent = /Invalid login/i.test(error.message) ? 'E-mail ou senha incorretos.' : 'Não consegui entrar: ' + error.message; return; }
+        const u = f.email.value.trim().toLowerCase(), email = u.includes('@') ? u : u.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '') + '@haras.invalid';
+        const { error } = await sb.auth.signInWithPassword({ email, password: f.senha.value });
+        if (error) { msg.textContent = /Invalid login/i.test(error.message) ? 'Usuário ou senha incorretos.' : 'Não consegui entrar: ' + error.message; return; }
         m.remove(); pronto();
       };
       setTimeout(() => f.email.focus(), 50);
