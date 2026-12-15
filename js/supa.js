@@ -146,3 +146,11 @@
     },
   };
 })();
+
+// No link antigo do Claude: avisa que o sistema mudou de endereço (para ninguém lançar dados no lugar errado)
+if (window.claude && !window.claude.externo) document.addEventListener('DOMContentLoaded', () => {
+  const d = document.createElement('div');
+  d.style.cssText = 'position:sticky;top:0;z-index:999;background:#b3261e;color:#fff;padding:10px 14px;text-align:center;font-weight:600';
+  d.innerHTML = '⚠ Este link não é mais usado. Os dados agora ficam no endereço novo: <a href="https://premierdespad.github.io/Gest-o-/" target="_blank" rel="noopener" style="color:#fff;text-decoration:underline">premierdespad.github.io/Gest-o-</a> — não lance nada aqui.';
+  document.body.prepend(d);
+});
