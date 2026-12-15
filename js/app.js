@@ -592,7 +592,7 @@ window.zonaRisco = async (q) => {
   if (q === 'demo' && await confirmar('Recarregar dados de demonstração? Os dados atuais serão perdidos.', 'Recarregar', true)) { DB.reset(); render(); }
   if (q === 'zero' && await confirmar('Apagar TODOS os dados deste navegador?', 'Apagar tudo', true)) { DB.clear(); render(); }
 };
-window.importar = (f) => { const r = new FileReader(); r.onload = async () => { let d; try { d = JSON.parse(r.result); } catch (e) { return alert('Arquivo inválido.'); } const n = await restaurarArquivos(d); DB.data = d; DB.data.anexos = DB.data.anexos || []; DB.save(); alert('Backup importado!' + (n ? ` ${n} anexo(s) restaurado(s).` : '')); render(); }; r.readAsText(f); };
+window.importar = (f) => { const r = new FileReader(); r.onload = async () => { let d; try { d = JSON.parse(r.result); } catch (e) { return alert('Arquivo inválido.'); } const n = await restaurarArquivos(d); DB.data = d; DB.data.anexos = DB.data.anexos || []; DB.save(); await avisar('Backup importado!' + (n ? ` ${n} anexo(s) restaurado(s).` : '')); render(); if (typeof NUVEM !== 'undefined' && NUVEM.db && NUVEM.iniciado === false && typeof enviarParaNuvem === 'function') enviarParaNuvem(); }; r.readAsText(f); };
 
 // ---------- Compra e Venda com sociedade ----------
 // negocios: { tipo:'Compra'|'Venda', animalId, data, contraparte, valor (valor total da fração negociada), pctAnimal (% do animal negociado),

@@ -36,6 +36,7 @@ async function salvarArquivo(id, blob) {
 }
 async function lerArquivo(id) {
   const x = DB.get('anexos', id);
+  if (x && x.assetId && window.SUPA) return (await window.claude.use('assets')).baixar(x.assetId);
   if (x && x.assetId) { const r = await fetch('/_blob/' + x.assetId); if (!r.ok) throw new Error('arquivo não encontrado na nuvem'); return r.blob(); }
   if (!noServidor()) return ArqLocal.ler(id);
   const r = await fetch('api/arquivo/' + id, { headers: { Authorization: 'Bearer ' + token() } });
@@ -170,7 +171,7 @@ window.verAnexo = async (id) => {
   try {
     const { x, b } = await blobDoAnexo(id); url = URL.createObjectURL(b);
     const ePdf = /pdf/.test(b.type) || /\.pdf$/i.test(x.nome), eImg = /image/.test(b.type);
-    const link = x.assetId ? '/_blob/' + x.assetId : url;
+    const link = x.assetId && !window.SUPA ? '/_blob/' + x.assetId : url;
     const m = document.createElement('div'); m.className = 'modal';
     m.innerHTML = `<div class="box" style="max-width:960px"><div class="top"><h3 style="margin:0;word-break:break-all">${esc(x.nome)}</h3><div class="row"><a class="btn sec" style="color:var(--ink)" href="${link}" target="_blank" rel="noopener">Abrir em nova aba</a><button class="sec" id="ax_baixar">Baixar</button><button class="sec" data-x>Fechar</button></div></div>
       ${eImg ? `<img src="${url}" style="max-width:100%;border-radius:8px">` : ePdf ? '<p class="muted" id="ax_aviso">Abrindo o PDF...</p><div id="ax_pdf" style="max-height:72vh;overflow:auto;background:#e9e3da;padding:10px;border-radius:8px"></div>' : '<p class="muted">Pré-visualização indisponível para este tipo de arquivo. Use “Baixar”.</p>'}</div>`;
@@ -200,17 +201,23 @@ function ligarAtalhoAnos(m) {
 }
 
 // ---------- backup com arquivos (modo local) ----------
+const indicadorBackup = (t) => { const el = document.getElementById('syncStatus'); if (el && t) el.textContent = t; else if (typeof indicadorNuvem === 'function') indicadorNuvem(); };
 const blobParaDataURL = (b) => new Promise((ok, err) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = err; r.readAsDataURL(b); });
 window.exportarBackup = async () => {
   const dados = JSON.parse(JSON.stringify(DB.data));
-  if (!noServidor() && DB.list('anexos').length) {
-    dados._arquivos = {};
-    for (const x of DB.list('anexos')) { try { const b = await ArqLocal.ler(x.id); if (b) dados._arquivos[x.id] = await blobParaDataURL(b); } catch (e) { /* ignora */ } }
+  if (DB.list('anexos').length) {
+    dados._arquivos = {}; const lista = DB.list('anexos'); let k = 0;
+    for (const x of lista) { indicadorBackup(`Juntando anexos ${++k} de ${lista.length}...`); try { const b = await lerArquivo(x.id); if (b) dados._arquivos[x.id] = await blobParaDataURL(b); } catch (e) { /* ignora */ } }
+    indicadorBackup('');
   }
   download(`backup-haras-${today()}.json`, JSON.stringify(dados), 'application/json');
 };
 window.restaurarArquivos = async (dados) => {
   const arqs = dados._arquivos; delete dados._arquivos; if (!arqs) return 0;
-  let n = 0; for (const [id, url] of Object.entries(arqs)) { try { await salvarArquivo(id, await (await fetch(url)).blob()); n++; } catch (e) { /* ignora */ } }
+  let n = 0;
+  for (const x of dados.anexos || []) {
+    const url = arqs[x.id]; if (!url) continue;
+    try { const r = await salvarArquivo(x.id, await (await fetch(url)).blob()); if (r && r.assetId) x.assetId = r.assetId; else delete x.assetId; n++; } catch (e) { /* ignora */ }
+  }
   return n;
 };

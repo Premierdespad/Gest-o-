@@ -3,3 +3,6 @@ backups/
 __pycache__/
 js/dados-iniciais.js
 *-anexos/
+*.png
+!assets/*.png
+!logo-icone-castro-neves.png
