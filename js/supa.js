@@ -40,6 +40,13 @@
   }
   let _logado = null;
   const logado = () => _logado || (_logado = (async () => { const { data } = await sb.auth.getSession(); if (!data.session) await telaLogin(); })());
+  window.trocarSenha = async () => {
+    const s1 = await perguntar('Nova senha (mínimo 8 caracteres):', ''); if (!s1) return;
+    if (s1.length < 8) return avisar('A senha precisa ter pelo menos 8 caracteres.');
+    const s2 = await perguntar('Repita a nova senha:', ''); if (s1 !== s2) return avisar('As senhas não conferem.');
+    const { error } = await sb.auth.updateUser({ password: s1 });
+    avisar(error ? 'Não consegui trocar a senha: ' + error.message : 'Senha trocada! Use a nova senha da próxima vez que entrar.');
+  };
   window.sairSupabase = async () => { await sb.auth.signOut(); try { localStorage.removeItem(DB_KEY); } catch (e) { /* */ } location.reload(); };
 
   // ---------- leitura de uma coleção inteira ----------

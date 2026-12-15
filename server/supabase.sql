@@ -10,6 +10,9 @@ create table if not exists public.docs (
   primary key (col, id)
 );
 
+grant select, insert, update, delete on public.docs to authenticated, service_role;
+revoke all on public.docs from anon;
+
 -- 2) Só quem está logado lê e grava (quem não tem login não vê nada)
 alter table public.docs enable row level security;
 drop policy if exists "logados leem" on public.docs;
